@@ -74,6 +74,7 @@ private:
     QLabel* srcInfo_;
     QSlider* thr_;
     QCheckBox *invert_, *flip_, *optimize_, *mirrorX_ = nullptr, *mirrorY_ = nullptr;
+    QDoubleSpinBox* rotate_ = nullptr;
     QDoubleSpinBox *areaW_, *areaH_, *margin_, *scale_, *offX_, *offY_;
     QProgressBar* progress_;
     QLabel* planInfo_;

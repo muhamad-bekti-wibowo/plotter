@@ -122,6 +122,23 @@ int main(int argc, char** argv) {
     CHECK(expandTextVars("No {n:4} {n} {tanggal}", 7, QDateTime(QDate(2026, 11, 8), QTime(9, 5))) == "No 0007 7 2026-11-08");
     for (const auto& fi : strokeFonts()) { to.strokeFont = fi.id; to.strokePasses = 1; to.text = "Aa1"; CHECK(!renderText(to).isEmpty()); }
 
-    std::printf(fails ? "\n%d GAGAL\n" : "\nSEMUA OK\n", fails);
+    // putar penempatan: garis mendatar diputar 45 dan 90 derajat
+    {
+        Paths ln{Polyline{QPointF(0, 0), QPointF(10, 0)}};
+        PlanOptions po;
+        po.keepSize = true;
+        po.rotateDeg = 45;
+        PlanResult p45 = planPaths(ln, po);
+        QPointF d = p45.paths[0].last() - p45.paths[0].first();
+        if (d.x() < 0) d = -d;                                       // optimasi boleh membalik arah garis
+        CHECK(std::abs(d.x() - 7.0711) < 0.01 && std::abs(d.y() - 7.0711) < 0.01);
+        CHECK(std::abs(p45.sizeW - 7.0711) < 0.01 && std::abs(p45.sizeH - 7.0711) < 0.01);
+        po.rotateDeg = 90;
+        po.keepSize = false;
+        PlanResult p90 = planPaths(ln, po);                          // dipaskan ke area: tinggi = 100 - 2*5
+        CHECK(std::abs(p90.sizeH - 90) < 0.01 && p90.sizeW < 0.01);
+    }
+
+    std::printf(fails ?"\n%d GAGAL\n" : "\nSEMUA OK\n", fails);
     return fails ? 1 : 0;
 }

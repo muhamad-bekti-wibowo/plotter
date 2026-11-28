@@ -18,7 +18,22 @@ static double dist(const QPointF& a, const QPointF& b) { return std::hypot(a.x()
 
 PlanResult planPaths(const Paths& src, const PlanOptions& o) {
     PlanResult r;
-    QRectF b = boundsOf(src);
+    QRectF sb = boundsOf(src);
+    if (src.isEmpty() || (sb.width() <= 0 && sb.height() <= 0)) return r;
+
+    // orientasi mesin (y ke atas, berpusat di tengah gambar): flip, cermin, lalu putar
+    const double scx = sb.center().x(), scy = sb.center().y();
+    const bool fy = o.flipY != o.mirrorY;                            // dua pembalikan saling meniadakan
+    const double rad = o.rotateDeg * 3.14159265358979323846 / 180.0;
+    const double co = std::cos(rad), si = std::sin(rad);
+    Paths work = src;
+    for (Polyline& l : work)
+        for (QPointF& q : l) {
+            const double dx = o.mirrorX ? -(q.x() - scx) : (q.x() - scx);
+            const double dy = fy ? -(q.y() - scy) : (q.y() - scy);
+            q = QPointF(dx * co - dy * si, dx * si + dy * co);
+        }
+    const QRectF b = boundsOf(work);                                 // kotak batas setelah diputar
     if (src.isEmpty() || (b.width() <= 0 && b.height() <= 0)) return r;
     double availW = std::max(1.0, o.areaW - 2 * o.margin), availH = std::max(1.0, o.areaH - 2 * o.margin);
     double sx = b.width() > 0 ? availW / b.width() : 1e9, sy = b.height() > 0 ? availH / b.height() : 1e9;
@@ -27,12 +42,13 @@ PlanResult planPaths(const Paths& src, const PlanOptions& o) {
     double mx = o.areaW / 2 + o.offsetX, my = o.areaH / 2 + o.offsetY;
 
     Paths out;
-    for (const Polyline& l : src) {
+    r.sizeW = b.width() * s;
+    r.sizeH = b.height() * s;
+    for (const Polyline& l : work) {
         Polyline p;
         for (const QPointF& q : l) {
-            bool fy = o.flipY != o.mirrorY;                  // dua pembalikan saling meniadakan
-            double x = mx + (o.mirrorX ? -(q.x() - cx) : (q.x() - cx)) * s;
-            double y = my + (fy ? -(q.y() - cy) : (q.y() - cy)) * s;
+            double x = mx + (q.x() - cx) * s;
+            double y = my + (q.y() - cy) * s;
             x = std::clamp(x, 0.0, o.areaW);
             y = std::clamp(y, 0.0, o.areaH);
             QPointF pt(x, y);

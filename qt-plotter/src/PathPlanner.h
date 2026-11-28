@@ -13,6 +13,7 @@ struct PlanOptions {
     bool flipY = true;                 // SVG y ke bawah -> plotter y ke atas (konversi standar)
     bool mirrorX = false;              // cermin kiri<->kanan
     bool mirrorY = false;              // cermin atas<->bawah (tambahan di atas flipY)
+    double rotateDeg = 0;              // putar hasil di mesin, positif = berlawanan arah jarum jam
     bool optimize = true;              // urutan nearest-neighbor + balik arah
     double minSegment = 0.15;          // buang titik yang lebih dekat dari ini (mm)
 };
@@ -21,6 +22,7 @@ struct PlanResult {
     Paths paths;        // dalam mm koordinat mesin (0..areaW, 0..areaH)
     double drawLength = 0, travelLength = 0;
     int points = 0;
+    double sizeW = 0, sizeH = 0;   // ukuran hasil (mm) setelah putar dan skala, sebelum dipotong area
 };
 
 PlanResult planPaths(const Paths& src, const PlanOptions& opt);

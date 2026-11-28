@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include <cmath>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -307,6 +308,23 @@ QWidget* MainWindow::buildJobTab() {
     mirrorY_ = new QCheckBox("Cermin atas ↔ bawah");
     mirrorX_->setToolTip("Dipakai kalau gambar di kertas tampak terbalik kiri-kanan");
     mirrorY_->setToolTip("Dipakai kalau gambar di kertas tampak terbalik atas-bawah");
+    rotate_ = dspin(-360, 360, 0, 45, 1);
+    rotate_->setSuffix("°");
+    rotate_->setToolTip("Positif = berlawanan arah jarum jam");
+    pf->addRow("Putar gambar", rotate_);
+    auto* rotRow = new QHBoxLayout;
+    auto* rotL = new QPushButton("↺ +45°");
+    auto* rotR = new QPushButton("↻ -45°");
+    auto* rot0 = new QPushButton("Reset 0°");
+    auto turn = [this](double d) { rotate_->setValue(std::fmod(rotate_->value() + d, 360.0)); };
+    connect(rotL, &QPushButton::clicked, this, [turn] { turn(45); });
+    connect(rotR, &QPushButton::clicked, this, [turn] { turn(-45); });
+    connect(rot0, &QPushButton::clicked, this, [this] { rotate_->setValue(0); });
+    rotRow->addWidget(rotL);
+    rotRow->addWidget(rotR);
+    rotRow->addWidget(rot0);
+    pf->addRow(rotRow);
+    connect(rotate_, &QDoubleSpinBox::valueChanged, this, [this] { replan(); });
     pf->addRow(mirrorX_);
     pf->addRow(mirrorY_);
     pf->addRow(flip_);
@@ -713,6 +731,7 @@ void MainWindow::replan() {
     o.mirrorY = mirrorY_ && mirrorY_->isChecked();
     o.optimize = optimize_->isChecked();
     o.keepSize = keepSize_;
+    o.rotateDeg = rotate_ ? rotate_->value() : 0;
     plan_ = planPaths(src_, o);
     const double dv = drawV_ ? drawV_->value() : 15.0, tv = travelV_ ? travelV_->value() : 60.0;
     canvas_->setPaths(plan_.paths);
@@ -723,9 +742,8 @@ void MainWindow::replan() {
                                                    .arg(plan_.drawLength / dv / 60 + plan_.travelLength / tv / 60, 0, 'f', 1).arg(dv, 0, 'f', 0));
 
     if (keepSize_ && !plan_.paths.isEmpty()) {
-        const double sc = scale_->value() / 100.0;
-        const bool tooBig = srcBounds_.width() * sc > areaW_->value() - 2 * margin_->value() + 0.01 || srcBounds_.height() * sc > areaH_->value() - 2 * margin_->value() + 0.01;
-        const QString t = QString("Ukuran teks %1 x %2 mm").arg(srcBounds_.width() * sc, 0, 'f', 1).arg(srcBounds_.height() * sc, 0, 'f', 1) +
+        const bool tooBig = plan_.sizeW > areaW_->value() - 2 * margin_->value() + 0.01 || plan_.sizeH > areaH_->value() - 2 * margin_->value() + 0.01;
+        const QString t = QString("Ukuran teks %1 x %2 mm").arg(plan_.sizeW, 0, 'f', 1).arg(plan_.sizeH, 0, 'f', 1) +
                           (tooBig ? " - MELEBIHI area kerja, bagian tepi terpotong. Kecilkan huruf." : "");
         planInfo_->setText(planInfo_->text() + "\n" + t);
         if (textInfo_) textInfo_->setText(t);
