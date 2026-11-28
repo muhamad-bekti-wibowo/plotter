@@ -46,6 +46,7 @@ private:
     QWidget* buildTerminalTab();
     QWidget* buildFlashTab();
     QWidget* buildCalibTab();
+    QWidget* buildDirectionGroup();
     QWidget* buildTextTab();
     void applyText();
     QWidget* saveBar();
@@ -101,6 +102,10 @@ private:
     bool edgeSet_[4] = {false, false, false, false};
     QLabel *edgeLbl_[4] = {nullptr, nullptr, nullptr, nullptr}, *posLbl_ = nullptr, *manInfo_ = nullptr;
     QMap<QString, double> cfg_;
+    // jenis mekanik & uji arah
+    QComboBox *kin_ = nullptr, *seenRight_ = nullptr, *seenUp_ = nullptr;
+    QCheckBox* swapXY_ = nullptr;
+    QLabel* kinInfo_ = nullptr;
     // teks
     QPlainTextEdit* textEdit_ = nullptr;
     QComboBox *textKind_ = nullptr, *strokeFont_ = nullptr, *textAlign_ = nullptr;

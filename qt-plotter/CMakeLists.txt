@@ -17,6 +17,7 @@ qt_add_executable(QtPlotter WIN32
     src/ImageTracer.cpp src/ImageTracer.h
     src/PathPlanner.cpp src/PathPlanner.h
     src/CanvasView.cpp src/CanvasView.h
+    src/KinTest.h
     src/Types.h)
 target_link_libraries(QtPlotter PRIVATE Qt6::Widgets Qt6::Network)
 target_compile_definitions(QtPlotter PRIVATE _USE_MATH_DEFINES)

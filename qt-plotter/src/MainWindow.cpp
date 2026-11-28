@@ -44,6 +44,7 @@
 #include <QJsonObject>
 #include <QVBoxLayout>
 #include "CanvasView.h"
+#include "KinTest.h"
 #include "ImageTracer.h"
 #include "PlotterLink.h"
 #include "SvgImport.h"
@@ -866,6 +867,10 @@ void MainWindow::syncCalib() {
     hdx_->setCurrentIndex(cfg("hdx", -1) < 0 ? 0 : 1);
     hdy_->setCurrentIndex(cfg("hdy", -1) < 0 ? 0 : 1);
     hCenter_->setChecked(cfg("hCenter", 1) != 0);
+    if (kin_) {
+        kin_->setCurrentIndex(cfg("kin", 0) != 0 ? 1 : 0);
+        swapXY_->setChecked(cfg("swapXY", 0) != 0);
+    }
     QSignalBlocker ba(invA_), bb(invB_);
     invA_->setChecked(cfg("invA", 0) != 0);
     invB_->setChecked(cfg("invB", 0) != 0);
@@ -873,6 +878,78 @@ void MainWindow::syncCalib() {
     QSignalBlocker bt(travelV_), bd(drawV_);
     travelV_->setValue(cfg("vmax", 60));
     drawV_->setValue(cfg("drawv", 15));
+}
+
+// Kalau tombol panah menggerakkan pena miring 45 derajat / terbalik: uji di sini, aplikasi menghitung setelan yang benar.
+QWidget* MainWindow::buildDirectionGroup() {
+    auto* g = new QGroupBox("Arah gerak (pena miring 45° atau terbalik)");
+    auto* f = new QFormLayout(g);
+    kin_ = new QComboBox;
+    kin_->addItems({"CoreXY", "XY biasa (satu motor per sumbu)"});
+    swapXY_ = new QCheckBox("Tukar sumbu X dan Y");
+    f->addRow("Jenis mekanik", kin_);
+    f->addRow(swapXY_);
+    connect(kin_, &QComboBox::activated, this, [this](int i) {
+        link_->send(QString("kin %1").arg(i));
+        loadSettings();
+    });
+    connect(swapXY_, &QCheckBox::clicked, this, [this](bool on) {
+        link_->send(QString("swapXY %1").arg(on ? 1 : 0));
+        loadSettings();
+    });
+
+    auto* hint = new QLabel("Uji otomatis: tekan tombol uji, lihat ke mana pena bergerak (dilihat dari depan mesin), lalu pilih arahnya.");
+    hint->setWordWrap(true);
+    f->addRow(hint);
+    const QStringList dirs = {"(pilih arah yang terlihat)", "→ kanan", "↗ miring kanan atas", "↑ atas", "↖ miring kiri atas",
+                              "← kiri", "↙ miring kiri bawah", "↓ bawah", "↘ miring kanan bawah", "tidak bergerak"};
+    auto testRow = [&](const QString& text, const QString& axis, QComboBox*& combo) {
+        auto* b = new QPushButton(text);
+        combo = new QComboBox;
+        combo->addItems(dirs);
+        connect(b, &QPushButton::clicked, this, [this, axis] {
+            if (!link_->connected()) { QMessageBox::information(this, "Uji arah", "Hubungkan plotter dulu."); return; }
+            link_->send(axis + " 10");
+        });
+        f->addRow(b, combo);
+    };
+    testRow("1. Uji \u25b6 (10 mm)", "R", seenRight_);
+    testRow("2. Uji \u25b2 (10 mm)", "U", seenUp_);
+
+    auto* fix = new QPushButton("3. Perbaiki setelan");
+    fix->setStyleSheet("font-weight:bold;padding:6px");
+    kinInfo_ = new QLabel;
+    kinInfo_->setWordWrap(true);
+    f->addRow(fix);
+    f->addRow(kinInfo_);
+    connect(fix, &QPushButton::clicked, this, [this] {
+        if (!link_->connected()) { kinInfo_->setText("Hubungkan plotter dulu."); return; }
+        if (!cfg_.contains("kin")) { kinInfo_->setText("Firmware ESP32 belum mendukung fitur ini. Update firmware dulu (tab Flash), lalu sambung ulang."); return; }
+        const int r = seenRight_->currentIndex(), u = seenUp_->currentIndex();
+        if (r == 0 || u == 0) { kinInfo_->setText("Jalankan kedua uji dan pilih arah yang terlihat."); return; }
+        const KinCfg cur{int(cfg("kin", 0)), int(cfg("swapXY", 0)), int(cfg("invA", 0)), int(cfg("invB", 0))};
+        KinCfg nw;
+        if (r == 9 || u == 9 || !kinSolve(cur, r - 1, u - 1, &nw)) {
+            kinInfo_->setText("Kombinasi arah ini tidak bisa diperbaiki lewat setelan. Biasanya satu motor tidak berputar, atau kabel, driver, "
+                              "atau belt-nya bermasalah (misalnya \u25b6 dan \u25b2 bergerak di garis yang sama). Cek perangkat keras, atau ulangi uji.");
+            return;
+        }
+        if (nw.kin == cur.kin && nw.swapXY == cur.swapXY && nw.invA == cur.invA && nw.invB == cur.invB) {
+            kinInfo_->setText("Arah sudah benar, tidak ada yang diubah.");
+            return;
+        }
+        link_->send(QString("kin %1").arg(nw.kin));
+        link_->send(QString("swapXY %1").arg(nw.swapXY));
+        link_->send(QString("invA %1").arg(nw.invA));
+        link_->send(QString("invB %1").arg(nw.invB));
+        loadSettings();
+        seenRight_->setCurrentIndex(0);
+        seenUp_->setCurrentIndex(0);
+        kinInfo_->setText(QString("Diterapkan: %1, tukar X/Y=%2, balik A=%3, balik B=%4. Ulangi uji untuk memastikan, cek ukuran dengan kotak uji, "
+                                  "lalu tekan SAVE. Lakukan HOME atau ZERO lagi sebelum memplot.")
+                              .arg(nw.kin ? "XY biasa" : "CoreXY").arg(nw.swapXY ? "ya" : "tidak").arg(nw.invA ? "ya" : "tidak").arg(nw.invB ? "ya" : "tidak"));
+    });
+    return g;
 }
 
 QWidget* MainWindow::buildCalibTab() {
@@ -1104,6 +1181,7 @@ QWidget* MainWindow::buildCalibTab() {
     connect(invA_, &QCheckBox::toggled, this, [this](bool on) { link_->send(QString("invA %1").arg(on ? 1 : 0)); });
     connect(invB_, &QCheckBox::toggled, this, [this](bool on) { link_->send(QString("invB %1").arg(on ? 1 : 0)); });
     v->addWidget(mg);
+    v->insertWidget(1, buildDirectionGroup());   // paling atas, di bawah tombol SAVE
 
     v->addStretch();
     v->addWidget(saveBar());  // SAVE bawah

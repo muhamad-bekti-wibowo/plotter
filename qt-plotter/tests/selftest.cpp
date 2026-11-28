@@ -6,6 +6,7 @@
 #include <cstdio>
 #include "../src/GcodeImport.h"
 #include "../src/ImageTracer.h"
+#include "../src/KinTest.h"
 #include "../src/PathPlanner.h"
 #include "../src/TextRender.h"
 #include "../src/SvgImport.h"
@@ -137,6 +138,25 @@ int main(int argc, char** argv) {
         po.keepSize = false;
         PlanResult p90 = planPaths(ln, po);                          // dipaskan ke area: tinggi = 100 - 2*5
         CHECK(std::abs(p90.sizeH - 90) < 0.01 && p90.sizeW < 0.01);
+    }
+
+    // uji arah: untuk semua pasangan (setelan sekarang, mesin sebenarnya), hasil perbaikan harus lurus kanan & atas
+    {
+        int bad = 0;
+        for (int c = 0; c < 16; c++)
+            for (int t = 0; t < 16; t++) {
+                const KinCfg cur{(c >> 3) & 1, (c >> 2) & 1, (c >> 1) & 1, c & 1}, truth{(t >> 3) & 1, (t >> 2) & 1, (t >> 1) & 1, t & 1};
+                KinCfg fix;
+                if (!kinSolve(cur, kinObserved(cur, truth, 1, 0), kinObserved(cur, truth, 0, 1), &fix) || kinObserved(fix, truth, 1, 0) != 0 ||
+                    kinObserved(fix, truth, 0, 1) != 2)
+                    bad++;
+            }
+        CHECK(bad == 0);
+        const KinCfg corexy{0, 0, 0, 0}, xy{1, 0, 0, 0};
+        CHECK(kinObserved(corexy, xy, 1, 0) == 1);          // mesin XY biasa dengan rumus CoreXY: panah kanan jadi miring
+        CHECK(kinObserved(corexy, xy, 0, 1) == 7);
+        KinCfg none;
+        CHECK(!kinSolve(corexy, 1, 1, &none));              // dua arah di garis yang sama = masalah perangkat keras
     }
 
     std::printf(fails ?"\n%d GAGAL\n" : "\nSEMUA OK\n", fails);

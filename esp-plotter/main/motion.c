@@ -12,6 +12,7 @@
 #include "esp_timer.h"
 #include "esp_rom_sys.h"
 #include "settings.h"
+#include "kin.h"
 #include "io.h"
 
 enum { MV_DONE, MV_HIT, MV_ABORT, MV_GUARD, MV_WRONG };
@@ -143,7 +144,9 @@ static int run_move(const mot_item_t* it, uint32_t seq0) {
   esp_rom_delay_us((uint32_t)CFG(dirSetupUs));
 
   float spmm = CFG(spmm);
-  float dx = (sa + sb) * 0.5f, dy = (sa - sb) * 0.5f, dist = sqrtf(dx * dx + dy * dy);
+  float dx, dy;
+  kin_to_xy((float)sa, (float)sb, &dx, &dy);
+  float dist = sqrtf(dx * dx + dy * dy);
   float k = dist > 0 ? (float)N / dist : 1.0f;                 // langkah motor master per langkah alat
   float vt = (it->v > 0 ? it->v : CFG(vmax)) * spmm * k;        // langkah master/detik
   float vs = fminf(CFG(vstart) * spmm * k, vt);
@@ -226,25 +229,32 @@ static void go_rel(int32_t a, int32_t b) {
   mot_item_t m = {.op = OP_MOVE, .stop = 0, .fl = FL_NOGUARD, .a = a, .b = b, .v = CFG(hFast)};
   run_move(&m, abort_seq);
 }
+static void go_xy(float x, float y) {                                   // gerak relatif dalam langkah sumbu alat
+  float a, b;
+  kin_to_motor(x, y, &a, &b);
+  go_rel((int32_t)lroundf(a), (int32_t)lroundf(b));
+}
 
 // Akhir kalibrasi: penanda = posisi saat saklar kiri/kanan/bawah/atas tertekan. Sisakan hOff di tiap sisi,
 // pindah ke titik nol (kiri-bawah + hOff), nolkan, lalu ke tengah.
 static void cal_finish(void) {
   float spmm = CFG(spmm), O = CFG(hOff) * spmm;
-  float x0 = (marks[0][0] + marks[0][1]) * 0.5f, x1 = (marks[1][0] + marks[1][1]) * 0.5f;     // x = (A+B)/2
-  float y0 = (marks[2][0] - marks[2][1]) * 0.5f, y1 = (marks[3][0] - marks[3][1]) * 0.5f;     // y = (A-B)/2
+  float mxy[4][2];                                                      // posisi (x,y) dalam langkah tiap penanda
+  for (int i = 0; i < 4; i++) kin_to_xy((float)marks[i][0], (float)marks[i][1], &mxy[i][0], &mxy[i][1]);
+  float x0 = mxy[0][0], x1 = mxy[1][0], y0 = mxy[2][1], y1 = mxy[3][1];
   float w = fabsf(x1 - x0) / spmm - 2 * CFG(hOff), h = fabsf(y1 - y0) / spmm - 2 * CFG(hOff);
   if (w < 1 || h < 1) { io_log("error: kalibrasi gagal, jarak antar saklar terlalu kecil"); return; }
   settings_set(S_areaW, w);
   settings_set(S_areaH, h);
   io_log("kalibrasi: area %.1f x %.1f mm (kiri-kanan, bawah-atas); tekan SAVE untuk menyimpan", w, h);
-  float cx = (posA + posB) * 0.5f, cy = (posA - posB) * 0.5f;                                    // posisi sekarang (langkah): di saklar atas
+  float cx, cy;
+  kin_to_xy((float)posA, (float)posB, &cx, &cy);                                                 // posisi sekarang (langkah): di saklar atas
   float dx = (x0 + O) - cx, dy = (y0 + O) - cy;                                                  // menuju kiri-bawah + jarak aman
-  go_rel((int32_t)lroundf(dx + dy), (int32_t)lroundf(dx - dy));
+  go_xy(dx, dy);
   posA = posB = 0;
   if (CFG(hCenter)) {
     float mx = w * spmm * 0.5f, my = h * spmm * 0.5f;
-    go_rel((int32_t)lroundf(mx + my), (int32_t)lroundf(mx - my));
+    go_xy(mx, my);
   }
 }
 

@@ -13,6 +13,8 @@
   X(drawv, 15, 0.5, 300, "Kecepatan menggambar (stream MV) mm/s") \
   X(pulseUs, 4, 1, 50, "Lebar pulsa STEP (us)") \
   X(dirSetupUs, 10, 0, 100, "Jeda pin DIR sebelum STEP (us)") \
+  X(kin, 0, 0, 1, "Mekanik: 0 = CoreXY, 1 = XY biasa (satu motor per sumbu)") \
+  X(swapXY, 0, 0, 1, "Tukar sumbu X dan Y") \
   X(invA, 0, 0, 1, "Balik arah motor A") \
   X(invB, 0, 0, 1, "Balik arah motor B") \
   X(enActiveLow, 1, 0, 1, "ENABLE aktif LOW (A4988/DRV8825 = 1)") \

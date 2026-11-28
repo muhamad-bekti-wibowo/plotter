@@ -15,6 +15,7 @@
 #include "esp_ota_ops.h"
 #include "motion.h"
 #include "settings.h"
+#include "kin.h"
 #include "io.h"
 #include "net.h"
 #include "led.h"
@@ -64,9 +65,9 @@ static void sync_plan(void) {
   if (motion_idle()) { motion_pos(&planA, &planB); planPen = motion_pen(); }
 }
 static void plan_xy(float* x, float* y) {
-  float k = 1.0f / CFG(spmm);
-  *x = (planA + planB) * 0.5f * k;
-  *y = (planA - planB) * 0.5f * k;
+  kin_to_xy((float)planA, (float)planB, x, y);
+  *x /= CFG(spmm);
+  *y /= CFG(spmm);
 }
 static bool put_leg(int32_t a, int32_t b, float v, uint8_t stop, uint8_t fl) {
   if (!a && !b && !stop) return true;
@@ -81,9 +82,21 @@ static bool put_op(uint8_t op) {
   if (op == OP_PEN_DN) planPen = true; else if (op == OP_PEN_UP) planPen = false;
   return true;
 }
-static bool goto_mm(float x, float y, float v, uint8_t fl) {      // CoreXY: A = x + y, B = x - y
-  int32_t ta = lroundf((x + y) * CFG(spmm)), tb = lroundf((x - y) * CFG(spmm));
+static void xy_steps(float x, float y, int32_t* a, int32_t* b) {   // (x,y) dalam langkah -> motor
+  float fa, fb;
+  kin_to_motor(x, y, &fa, &fb);
+  *a = lroundf(fa);
+  *b = lroundf(fb);
+}
+static bool goto_mm(float x, float y, float v, uint8_t fl) {
+  int32_t ta, tb;
+  xy_steps(x * CFG(spmm), y * CFG(spmm), &ta, &tb);
   return put_leg(ta - planA, tb - planB, v, 0, fl);
+}
+static bool leg_xy(int32_t x, int32_t y, float v, uint8_t stop, uint8_t fl) {   // gerak relatif sumbu alat (langkah)
+  int32_t a, b;
+  xy_steps((float)x, (float)y, &a, &b);
+  return put_leg(a, b, v, stop, fl);
 }
 static bool put_circle(float r) {                                   // mulai di titik kiri, pusat ke kanan, berlawanan jarum jam
   float x, y;
@@ -117,15 +130,15 @@ static bool start_home(void) {
   float vf = CFG(hFast);
   uint8_t mx = tx < 0 ? 1 : (motion_has_max() ? 4 : 1), my = ty < 0 ? 2 : (motion_has_max() ? 8 : 2);
   uint32_t lim = motion_limits();
-  if (lim & mx) if (!put_leg(-tx * O, -tx * O, vf, 0, 0)) return false;       // sudah tertekan: mundur dulu
-  if (lim & my) if (!put_leg(-ty * O, ty * O, vf, 0, 0)) return false;
-  bool ok = put_leg(tx * SX, tx * SX, vf, mx, 0) && put_leg(-tx * O, -tx * O, vf, 0, FL_NOGUARD) &&   // sumbu X = A,B searah
-            put_leg(ty * SY, -ty * SY, vf, my, 0) && put_leg(-ty * O, ty * O, vf, 0, FL_NOGUARD);      // sumbu Y = A,B berlawanan
+  if (lim & mx) if (!leg_xy(-tx * O, 0, vf, 0, 0)) return false;              // sudah tertekan: mundur dulu
+  if (lim & my) if (!leg_xy(0, -ty * O, vf, 0, 0)) return false;
+  bool ok = leg_xy(tx * SX, 0, vf, mx, 0) && leg_xy(-tx * O, 0, vf, 0, FL_NOGUARD) &&   // sumbu X
+            leg_xy(0, ty * SY, vf, my, 0) && leg_xy(0, -ty * O, vf, 0, FL_NOGUARD);      // sumbu Y
   if (!ok || !put_op(OP_ZERO)) return false;
   planA = planB = 0;
   if (CFG(hCenter)) {
     int32_t cx = lroundf(CFG(areaW) * 0.5f * spmm), cy = lroundf(CFG(areaH) * 0.5f * spmm);
-    if (!put_leg(-tx * cx, -tx * cx, vf, 0, 0) || !put_leg(-ty * cy, ty * cy, vf, 0, 0)) return false;
+    if (!leg_xy(-tx * cx, 0, vf, 0, 0) || !leg_xy(0, -ty * cy, vf, 0, 0)) return false;
   }
   return put_op(OP_HOME_DONE);
 }
@@ -141,16 +154,16 @@ static bool start_cal(void) {
   uint32_t lim = motion_limits();
   bool sep = motion_has_max();                               // 4 saklar terpisah, atau kiri+kanan / bawah+atas satu pin
   bool ok = put_op(OP_PEN_UP);
-  if (lim & 1) ok = ok && put_leg(O, O, vf, 0, 0);          // saklar sedang tertekan sebelum mulai: menjauh dulu
-  if (lim & 4) ok = ok && put_leg(-O, -O, vf, 0, 0);
-  if (lim & 2) ok = ok && put_leg(O, -O, vf, 0, 0);
-  if (lim & 8) ok = ok && put_leg(-O, O, vf, 0, 0);
+  if (lim & 1) ok = ok && leg_xy(O, 0, vf, 0, 0);           // saklar sedang tertekan sebelum mulai: menjauh dulu
+  if (lim & 4) ok = ok && leg_xy(-O, 0, vf, 0, 0);
+  if (lim & 2) ok = ok && leg_xy(0, O, vf, 0, 0);
+  if (lim & 8) ok = ok && leg_xy(0, -O, vf, 0, 0);
   uint8_t xr = sep ? 4 : 1, yt = sep ? 8 : 2;                // saklar seberang: pin terpisah, atau pin yang sama (tekan kedua)
   uint8_t ra = sep ? 0 : FL_REARM;
-  ok = ok && put_leg(-SX, -SX, vf, 1, 0) && put_mark(0)      // ke kiri sampai saklar kiri tertekan
-          && put_leg(SX, SX, vf, xr, ra) && put_mark(1)      // langsung berbalik ke kanan sampai saklar kanan tertekan
-          && put_leg(-SY, SY, vf, 2, 0) && put_mark(2)       // ke bawah sampai saklar bawah tertekan
-          && put_leg(SY, -SY, vf, yt, ra) && put_mark(3)     // langsung berbalik ke atas sampai saklar atas tertekan
+  ok = ok && leg_xy(-SX, 0, vf, 1, 0) && put_mark(0)      // ke kiri sampai saklar kiri tertekan
+          && leg_xy(SX, 0, vf, xr, ra) && put_mark(1)      // langsung berbalik ke kanan sampai saklar kanan tertekan
+          && leg_xy(0, -SY, vf, 2, 0) && put_mark(2)       // ke bawah sampai saklar bawah tertekan
+          && leg_xy(0, SY, vf, yt, ra) && put_mark(3)     // langsung berbalik ke atas sampai saklar atas tertekan
           && put_op(OP_CAL_FINISH);
   planA = planB = 0;
   return ok;
@@ -274,10 +287,11 @@ static int exec_locked(char* buf, sink_t* s) {
   if (!strcmp(C, "ST") || !strcmp(C, "POS")) {
     int32_t a, b;
     motion_pos(&a, &b);
-    float k = 1.0f / CFG(spmm);
+    float px, py;
+    kin_to_xy((float)a, (float)b, &px, &py);
     uint32_t lm = motion_limits();
     out(s, "%s q=%d busy=%d x=%.3f y=%.3f A=%ld B=%ld pen=%d lim=%d%d%d%d job=%d", C, motion_pending(), motion_idle() ? 0 : 1,
-        (a + b) * 0.5f * k, (a - b) * 0.5f * k, (long)a, (long)b, motion_pen(), (int)(lm & 1), (int)((lm >> 1) & 1), (int)((lm >> 2) & 1), (int)((lm >> 3) & 1), job_active);
+        px / CFG(spmm), py / CFG(spmm), (long)a, (long)b, motion_pen(), (int)(lm & 1), (int)((lm >> 1) & 1), (int)((lm >> 2) & 1), (int)((lm >> 3) & 1), job_active);
     return r_ok(s);
   }
   if (!strcmp(C, "LIM")) { uint32_t lm = motion_limits(); out(s, "LIM X=%d Y=%d X2=%d Y2=%d", (int)(lm & 1), (int)((lm >> 1) & 1), (int)((lm >> 2) & 1), (int)((lm >> 3) & 1)); return r_ok(s); }
@@ -287,7 +301,9 @@ static int exec_locked(char* buf, sink_t* s) {
     if (C[0] == 'S' && (!has1 || !num(&q, &y))) return r_err(s, "SETPOS x y  (mm, koordinat posisi sekarang)");
     if (!motion_idle()) return r_busy(s);
     float x = C[0] == 'S' ? f[0] : 0;
-    motion_set_pos((int32_t)lroundf((x + y) * CFG(spmm)), (int32_t)lroundf((x - y) * CFG(spmm)));
+    int32_t a, b;
+    xy_steps(x * CFG(spmm), y * CFG(spmm), &a, &b);
+    motion_set_pos(a, b);
     sync_plan();
     return r_ok(s);
   }
