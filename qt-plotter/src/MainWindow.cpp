@@ -26,6 +26,8 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QShortcut>
@@ -111,11 +113,20 @@ MainWindow::MainWindow() {
     gpanel->raise();
 
     auto* tabs = new QTabWidget;
-    tabs->addTab(buildJobTab(), "Gambar / Plot");
-    tabs->addTab(buildTextTab(), "Teks");
-    tabs->addTab(buildCalibTab(), "Kalibrasi");
-    tabs->addTab(buildSettingsTab(), "Setelan");
-    tabs->addTab(buildFlashTab(), "Flash");
+    // tiap tab bisa di-scroll, supaya tinggi jendela tidak mengikuti tab terpanjang (melebihi layar)
+    auto scrolled = [](QWidget* page) {
+        auto* s = new QScrollArea;
+        s->setWidgetResizable(true);
+        s->setFrameShape(QFrame::NoFrame);
+        s->setWidget(page);
+        s->setMinimumWidth(page->minimumSizeHint().width() + s->verticalScrollBar()->sizeHint().width());
+        return s;
+    };
+    tabs->addTab(scrolled(buildJobTab()), "Gambar / Plot");
+    tabs->addTab(scrolled(buildTextTab()), "Teks");
+    tabs->addTab(scrolled(buildCalibTab()), "Kalibrasi");
+    tabs->addTab(scrolled(buildSettingsTab()), "Setelan");
+    tabs->addTab(scrolled(buildFlashTab()), "Flash");
     tabs->addTab(buildTerminalTab(), "Terminal");
 
     auto* split = new QSplitter;
@@ -590,8 +601,9 @@ QWidget* MainWindow::buildFlashTab() {
     h->addWidget(ref);
     h->addWidget(run);
     h->addWidget(del);
+    v->addWidget(new QLabel("File job tersimpan di ESP32 (kosong = belum tersambung atau belum ada job):"));
     v->addWidget(fsInfo_);
-    v->addWidget(files_);
+    v->addWidget(files_, 1);
     v->addLayout(h);
 
     // Update firmware lewat WiFi (OTA): kirim esp-plotter.bin ke http://IP/ota
@@ -601,19 +613,19 @@ QWidget* MainWindow::buildFlashTab() {
     auto* ip = new QLineEdit;
     ip->setPlaceholderText("IP ESP32, mis. 192.168.1.50");
     ip->setText(host_->text());
-    auto* pick = new QPushButton("Pilih .bin & Update");
+    auto* pick = new QPushButton("Pilih .bin && Update");
     row->addWidget(new QLabel("IP:"));
     row->addWidget(ip, 1);
     row->addWidget(pick);
     auto* bar = new QProgressBar;
     bar->setRange(0, 100);
-    auto* note = new QLabel("Pilih esp-plotter.bin (bukan esp-plotter-full.bin). Plotter harus diam. ESP32 restart sendiri; firmware yang gagal jalan dikembalikan otomatis.");
+    auto* note = new QLabel("Pilih esp-plotter-ota.bin di folder release (bukan esp-plotter-full.bin). Plotter harus diam. ESP32 restart sendiri; firmware yang gagal jalan dikembalikan otomatis.");
     note->setWordWrap(true);
     gv->addLayout(row);
     gv->addWidget(bar);
     gv->addWidget(note);
-    v->addWidget(g);
-    connect(pick, &QPushButton::clicked, this, [this, ip, bar, pick] {
+    v->insertWidget(0, g);   // paling atas supaya langsung terlihat
+    connect(pick,&QPushButton::clicked, this, [this, ip, bar, pick] {
         const QString host = ip->text().trimmed();
         if (host.isEmpty()) { QMessageBox::warning(this, "OTA", "Isi IP ESP32 dulu (lihat perintah IP di Terminal)."); return; }
         const QString path = QFileDialog::getOpenFileName(this, "Firmware", QString(), "Firmware (*.bin)");
