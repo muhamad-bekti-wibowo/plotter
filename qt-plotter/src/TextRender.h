@@ -20,6 +20,7 @@ struct TextOptions {
     double lineSpacing = 1.5;       // kelipatan tinggi huruf antar baris
     int align = 0;                  // 0 kiri, 1 tengah, 2 kanan
     double rotation = 0;            // derajat, positif = berlawanan arah jarum jam
+    bool mirror = false;            // cermin kiri-kanan (diterapkan sebelum diputar)
     bool hatch = false;             // font sistem: isi huruf dengan arsiran
     double hatchSpacing = 0.6;      // mm
     double hatchAngle = 45;         // derajat
@@ -28,6 +29,9 @@ struct TextOptions {
 struct StrokeFontInfo { QString id, label; };
 
 QVector<StrokeFontInfo> strokeFonts();
+// Font goresan dari file (.jhf atau font .svg). TextOptions::strokeFont boleh berisi path lengkapnya.
+bool checkStrokeFontFile(const QString& path);
+void forgetStrokeFont(const QString& id);   // buang dari cache (file diganti/dihapus)
 // Hasil dalam mm, y ke bawah (sama seperti SVG).
 Paths renderText(const TextOptions& o, QString* error = nullptr);
 // {n} {n:4} nomor (dengan nol di depan), {tanggal}/{date}, {jam}/{time}

@@ -9,6 +9,10 @@
 #include "../src/KinTest.h"
 #include "../src/PathPlanner.h"
 #include "../src/TextRender.h"
+#include "../src/UserFonts.h"
+#include <QFile>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include "../src/SvgImport.h"
 
 static int fails = 0;
@@ -116,12 +120,74 @@ int main(int argc, char** argv) {
     QRectF rb = boundsOf(renderText(to));
     CHECK(rb.width() > 8 && rb.height() < 4);                       // 'I' diputar 90 derajat jadi mendatar
     to.rotation = 0;
+    {                                                                  // cermin teks
+        TextOptions m;
+        m.text = "F7";
+        const Paths n = renderText(m);
+        m.mirror = true;
+        const Paths r = renderText(m);
+        bool same = n.size() == r.size();
+        for (int i = 0; same && i < n.size(); i++) {
+            same = n[i].size() == r[i].size();
+            for (int k = 0; same && k < n[i].size(); k++) same = std::abs(r[i][k].x() + n[i][k].x()) < 1e-9 && r[i][k].y() == n[i][k].y();
+        }
+        CHECK(same);
+        CHECK(boundsOf(r).right() <= 0.01 && std::abs(boundsOf(r).width() - boundsOf(n).width()) < 1e-9);
+    }
     to.strokePasses = 2;
     TextOptions one = to;
     one.strokePasses = 1;
     CHECK(renderText(to).size() == 2 * renderText(one).size());
     CHECK(expandTextVars("No {n:4} {n} {tanggal}", 7, QDateTime(QDate(2026, 11, 8), QTime(9, 5))) == "No 0007 7 2026-11-08");
     for (const auto& fi : strokeFonts()) { to.strokeFont = fi.id; to.strokePasses = 1; to.text = "Aa1"; CHECK(!renderText(to).isEmpty()); }
+
+    // font impor: .jhf (termasuk baris tersambung), font SVG, dan penolakan file yang bukan font
+    {
+        QStandardPaths::setTestModeEnabled(true);                    // jangan menyentuh folder font asli
+        QTemporaryDir tmp;
+        auto writeFile = [&](const QString& name, const QByteArray& data) {
+            QFile f(tmp.filePath(name));
+            f.open(QIODevice::WriteOnly);
+            f.write(data);
+            return tmp.filePath(name);
+        };
+        QFile src(":/fonts/futural.jhf");
+        CHECK(src.open(QIODevice::ReadOnly));
+        const QByteArray original = src.readAll();
+        QByteArray wrapped;                                          // gaya .jhf asli: baris dipotong tiap 32 karakter
+        for (QByteArray ln : original.split('\n')) {
+            ln.replace("\r", "");
+            if (ln.startsWith('#')) { wrapped += ln + '\n'; continue; }
+            for (int i = 0; i < ln.size(); i += 32) wrapped += ln.mid(i, 32) + '\n';
+        }
+        TextOptions a;
+        a.text = "Quartz 42";
+        const Paths ref = renderText(a);
+        a.strokeFont = writeFile("bungkus.jhf", wrapped);
+        CHECK(checkStrokeFontFile(a.strokeFont));
+        CHECK(renderText(a) == ref);
+
+        QByteArray sf = "<svg xmlns='http://www.w3.org/2000/svg'><defs><font horiz-adv-x='600'><font-face units-per-em='1000' cap-height='700'/>";
+        for (char c = 'A'; c <= 'L'; c++) sf += QByteArray("<glyph unicode='") + c + "' d='M 100 0 L 100 700 L 500 700'/>";
+        sf += "</font></defs></svg>";
+        const ImportResult ir = importUserFont(writeFile("satu-garis.svg", sf));
+        CHECK(ir.error.isEmpty() && ir.family.isEmpty());
+        CHECK(userStrokeFontFiles().contains(ir.stored));
+        TextOptions s;
+        s.strokeFont = ir.stored;
+        s.text = "A B";
+        s.height = 14;
+        const Paths sp = renderText(s);
+        const QRectF sbx = boundsOf(sp);
+        CHECK(sp.size() == 2);                                       // satu goresan per huruf, tetap terbuka
+        CHECK(std::abs(sbx.height() - 14) < 0.01 && std::abs(sbx.left() - 2) < 0.01 && std::abs(sbx.bottom() - 14) < 0.01);
+        CHECK(std::abs(sbx.right() - (600 + 300 + 500) * 0.02) < 0.01);   // spasi bawaan = 0,3 em
+        CHECK(removeUserFont(ir.stored) && userStrokeFontFiles().isEmpty());
+        CHECK(!importUserFont(writeFile("gambar.svg", "<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0 L9 9'/></svg>")).error.isEmpty());
+        CHECK(!importUserFont(writeFile("sampah.jhf", "ini bukan font\n")).error.isEmpty());
+        CHECK(!importUserFont(writeFile("catatan.txt", "x")).error.isEmpty());
+        CHECK(userFontFiles().isEmpty());
+    }
 
     // putar penempatan: garis mendatar diputar 45 dan 90 derajat
     {

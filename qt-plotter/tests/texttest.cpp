@@ -6,6 +6,9 @@
 #include <cstdio>
 #include "../src/PathPlanner.h"
 #include "../src/TextRender.h"
+#include "../src/UserFonts.h"
+#include <QStandardPaths>
+#include <algorithm>
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     QFontDatabase::addApplicationFont("C:/Windows/Fonts/arial.ttf");   // platform offscreen tidak punya font sistem
@@ -46,6 +49,50 @@ int main(int argc, char** argv) {
         draw(renderText(b), 450, 230);
         pt.end();
         img.save(argv[1]);
+    }
+    {                                    // import TTF dari luar: terdaftar, bisa dirender, bisa dihapus
+        QStandardPaths::setTestModeEnabled(true);
+        const ImportResult r = importUserFont("C:/Windows/Fonts/comic.ttf");
+        std::printf("import ttf: '%s' %s\n", qPrintable(r.family), qPrintable(r.error));
+        TextOptions t;
+        t.singleStroke = false;
+        t.family = r.family;
+        t.text = "Abc";
+        t.height = 20;
+        const Paths comic = renderText(t);
+        t.family = "Arial";
+        const bool differs = comic != renderText(t);
+        loadUserFonts();                 // dipanggil lagi tidak boleh mendaftar dobel / rusak
+        const bool listed = userFontFiles().contains(r.stored) && userFontFamily(r.stored) == r.family;
+        const bool removed = removeUserFont(r.stored) && userFontFiles().isEmpty();
+        std::printf("beda dari Arial=%d terdaftar=%d terhapus=%d\n", differs, listed, removed);
+        ok = ok && r.error.isEmpty() && !comic.isEmpty() && differs && listed && removed;
+    }
+    if (argc > 2) {                      // lembar contoh semua font goresan bawaan
+        const auto fonts = strokeFonts();
+        const int rows = (fonts.size() + 1) / 2;
+        QImage img(1300, rows * 70 + 10, QImage::Format_RGB32);
+        img.fill(Qt::white);
+        QPainter pt(&img);
+        pt.setRenderHint(QPainter::Antialiasing);
+        for (int n = 0; n < fonts.size(); n++) {
+            const int cx = (n / rows) * 650 + 10, cy = (n % rows) * 70 + 5;
+            pt.setPen(QColor(0, 90, 200));
+            pt.drawText(cx, cy + 12, fonts[n].id + "  -  " + fonts[n].label);
+            TextOptions a;
+            a.strokeFont = fonts[n].id;
+            a.text = "ABCDE abcde 12345";
+            a.height = 10;
+            const Paths ps = renderText(a);
+            const QRectF bb = boundsOf(ps);
+            if (ps.isEmpty()) { ok = false; continue; }
+            const double s = std::min({620 / bb.width(), 44 / bb.height(), 3.0});
+            pt.setPen(QPen(Qt::black, 1.1));
+            for (const Polyline& l : ps)
+                for (int i = 1; i < l.size(); i++) pt.drawLine((l[i - 1] - bb.topLeft()) * s + QPointF(cx, cy + 20), (l[i] - bb.topLeft()) * s + QPointF(cx, cy + 20));
+        }
+        pt.end();
+        img.save(argv[2]);
     }
     std::puts(ok ? "TEKS OK" : "TEKS GAGAL");
     return ok ? 0 : 1;

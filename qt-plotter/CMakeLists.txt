@@ -14,6 +14,7 @@ qt_add_executable(QtPlotter WIN32
     src/PlotterLink.cpp src/PlotterLink.h
     src/SvgImport.cpp src/SvgImport.h src/GcodeImport.cpp src/GcodeImport.h
     src/TextRender.cpp src/TextRender.h fonts/fonts.qrc
+    src/UserFonts.cpp src/UserFonts.h
     src/ImageTracer.cpp src/ImageTracer.h
     src/PathPlanner.cpp src/PathPlanner.h
     src/CanvasView.cpp src/CanvasView.h
@@ -27,10 +28,10 @@ if(TARGET Qt6::SerialPort)
 endif()
 
 # Uji logika tanpa hardware: cmake --build build --target selftest && build\selftest.exe
-qt_add_executable(selftest tests/selftest.cpp src/TextRender.cpp fonts/fonts.qrc src/GcodeImport.cpp src/SvgImport.cpp src/ImageTracer.cpp src/PathPlanner.cpp)
+qt_add_executable(selftest tests/selftest.cpp src/TextRender.cpp src/UserFonts.cpp fonts/fonts.qrc src/GcodeImport.cpp src/SvgImport.cpp src/ImageTracer.cpp src/PathPlanner.cpp)
 target_link_libraries(selftest PRIVATE Qt6::Gui)
 target_compile_definitions(selftest PRIVATE _USE_MATH_DEFINES)
 
-qt_add_executable(texttest tests/texttest.cpp fonts/fonts.qrc src/TextRender.cpp src/PathPlanner.cpp)
+qt_add_executable(texttest tests/texttest.cpp fonts/fonts.qrc src/TextRender.cpp src/UserFonts.cpp src/SvgImport.cpp src/PathPlanner.cpp)
 target_link_libraries(texttest PRIVATE Qt6::Gui)
 target_compile_definitions(texttest PRIVATE _USE_MATH_DEFINES)

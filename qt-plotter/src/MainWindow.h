@@ -49,6 +49,9 @@ private:
     QWidget* buildDirectionGroup();
     QWidget* buildTextTab();
     void applyText();
+    void fillStrokeFonts(const QString& select = QString());
+    void importFonts();
+    void removeFont();
     QWidget* saveBar();
     void syncCalib();
     void saveCalibrationRecord(double w, double h);   // tulis data kalibrasi manual ke calibration_data.jsonl
@@ -109,6 +112,7 @@ private:
     // teks
     QPlainTextEdit* textEdit_ = nullptr;
     QComboBox *textKind_ = nullptr, *strokeFont_ = nullptr, *textAlign_ = nullptr;
+    QPushButton* textMirror_ = nullptr;
     QFontComboBox* sysFont_ = nullptr;
     QCheckBox *textBold_ = nullptr, *textItalic_ = nullptr, *hatch_ = nullptr, *autoInc_ = nullptr;
     QSpinBox *passes_ = nullptr, *counter_ = nullptr;

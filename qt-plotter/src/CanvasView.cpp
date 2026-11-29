@@ -37,12 +37,14 @@ void CanvasView::paintEvent(QPaintEvent*) {
     p.drawRect(QRectF(map(0, h_), map(w_, 0)));
     if (grid_ && gridCm_ > 0) {
         const double g = gridCm_ * 10;                                  // cm -> mm
-        if (g * s >= 4) {                                               // jangan gambar kalau terlalu rapat di layar
+        if (g * s > 0) {
             const int major = g < 10 ? std::max(1, int(std::lround(10 / g))) : 5;   // garis tebal: tiap 1 cm (langkah < 1 cm) atau tiap 5 kotak
-            int i = 1;
-            for (double x = g; x < w_ - 1e-6; x += g, i++) { p.setPen(i % major ? QColor(232, 232, 232) : QColor(190, 190, 190)); p.drawLine(map(x, 0), map(x, h_)); }
-            i = 1;
-            for (double y = g; y < h_ - 1e-6; y += g, i++) { p.setPen(i % major ? QColor(232, 232, 232) : QColor(190, 190, 190)); p.drawLine(map(0, y), map(w_, y)); }
+            // terlalu rapat di layar (< 4 piksel): jarangkan garis tipis, grid tetap tampil
+            int skip = 1;
+            while (skip < major && (g * s * skip < 4 || major % skip)) skip++;
+            while (g * s * skip < 4) skip += major;
+            for (int i = skip; i * g < w_ - 1e-6; i += skip) { p.setPen(i % major ? QColor(232, 232, 232) : QColor(190, 190, 190)); p.drawLine(map(i * g, 0), map(i * g, h_)); }
+            for (int i = skip; i * g < h_ - 1e-6; i += skip) { p.setPen(i % major ? QColor(232, 232, 232) : QColor(190, 190, 190)); p.drawLine(map(0, i * g), map(w_, i * g)); }
             const double G = g * major;
             int every = 1;
             while (G * s * every < 45) every++;                        // label tidak bertumpuk

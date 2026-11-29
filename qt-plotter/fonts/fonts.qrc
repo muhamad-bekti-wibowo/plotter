@@ -8,5 +8,21 @@
     <file>scripts.jhf</file>
     <file>cursive.jhf</file>
     <file>gothiceng.jhf</file>
+    <file>rowmand.jhf</file>
+    <file>rowmant.jhf</file>
+    <file>timesi.jhf</file>
+    <file>timesib.jhf</file>
+    <file>timesg.jhf</file>
+    <file>scriptc.jhf</file>
+    <file>gothicger.jhf</file>
+    <file>gothicita.jhf</file>
+    <file>gothgbt.jhf</file>
+    <file>gothgrt.jhf</file>
+    <file>gothitt.jhf</file>
+    <file>greek.jhf</file>
+    <file>greekc.jhf</file>
+    <file>cyrillic.jhf</file>
+    <file>markers.jhf</file>
+    <file>symbolic.jhf</file>
   </qresource>
 </RCC>

@@ -12,6 +12,9 @@
 #include "GcodeImport.h"
 #include "TextRender.h"
 #include <QFontComboBox>
+#include <QInputDialog>
+#include <QPainter>
+#include <QPixmap>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -47,6 +50,7 @@
 #include <QVBoxLayout>
 #include "CanvasView.h"
 #include "KinTest.h"
+#include "UserFonts.h"
 #include "ImageTracer.h"
 #include "PlotterLink.h"
 #include "SvgImport.h"
@@ -64,6 +68,7 @@ static QDoubleSpinBox* dspin(double lo, double hi, double v, double step = 1, in
 MainWindow::MainWindow() {
     setWindowTitle("Plotter CoreXY — ESP32");
     resize(1250, 780);
+    loadUserFonts();   // font impor, sebelum daftar font dibuat
     link_ = new PlotterLink(this);
     canvas_ = new CanvasView;
 
@@ -80,7 +85,11 @@ MainWindow::MainWindow() {
     gpanel->setStyleSheet("QWidget{background:rgba(255,255,255,215);border-radius:4px;color:#222} QCheckBox,QLabel{background:transparent}");
     auto* gbar = new QHBoxLayout(gpanel);
     gbar->setContentsMargins(8, 4, 8, 4);
-    auto* gridOn = new QCheckBox("Grid");
+    auto* gridOn = new QPushButton;                       // tombol sakelar: tulisan & warna mengikuti keadaan
+    gridOn->setCheckable(true);
+    gridOn->setCursor(Qt::PointingHandCursor);
+    gridOn->setStyleSheet("QPushButton{background:#757575;color:white;font-weight:bold;border:none;border-radius:4px;padding:5px 12px}"
+                          "QPushButton:checked{background:#2e7d32}");
     gridOn->setToolTip("Tampilkan/sembunyikan grid skala (pintasan: G)");
     auto* gridStep = new QDoubleSpinBox;
     gridStep->setRange(0.1, 50);
@@ -94,16 +103,19 @@ MainWindow::MainWindow() {
         gridStep->setValue(st.value("gridCm", 0.5).toDouble());
     }
     auto* gsc = new QShortcut(QKeySequence("G"), this);
-    connect(gsc, &QShortcut::activated, gridOn, &QCheckBox::toggle);
+    connect(gsc, &QShortcut::activated, gridOn, &QPushButton::toggle);
     auto applyGrid = [this, gridOn, gridStep] {
         canvas_->setGrid(gridOn->isChecked(), gridStep->value());
+        gridOn->setText(gridOn->isChecked() ? "Grid: NYALA" : "Grid: MATI");
         gridStep->setEnabled(gridOn->isChecked());
         QSettings st;
         st.setValue("gridOn", gridOn->isChecked());
         st.setValue("gridCm", gridStep->value());
     };
-    connect(gridOn, &QCheckBox::toggled, this, applyGrid);
+    connect(gridOn, &QPushButton::toggled, this, applyGrid);
     connect(gridStep, &QDoubleSpinBox::valueChanged, this, applyGrid);
+    gridOn->setText("Grid: NYALA");   // teks terpanjang, supaya lebar panel cukup
+    gridOn->setMinimumWidth(gridOn->sizeHint().width() + 8);
     applyGrid();
     gbar->addWidget(gridOn);
     gbar->addWidget(new QLabel("tiap"));
@@ -397,7 +409,12 @@ QWidget* MainWindow::buildTextTab() {
     textKind_ = new QComboBox;
     textKind_->addItems({"Satu goresan (cocok untuk pena)", "Font Windows (kontur, bisa diarsir)"});
     strokeFont_ = new QComboBox;
-    for (const auto& i : strokeFonts()) strokeFont_->addItem(i.label, i.id);
+    strokeFont_->setIconSize(QSize(120, 24));
+    strokeFont_->setMaxVisibleItems(16);
+    strokeFont_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // jangan melebarkan panel
+    strokeFont_->setMinimumContentsLength(12);
+    strokeFont_->view()->setMinimumWidth(390);                                            // daftar tetap terbaca penuh
+    fillStrokeFonts("futural");
     sysFont_ = new QFontComboBox;
     sysFont_->setCurrentFont(QFont("Arial"));
     textBold_ = new QCheckBox("Tebal");
@@ -412,6 +429,15 @@ QWidget* MainWindow::buildTextTab() {
     ff->addRow("Jenis", textKind_);
     ff->addRow("Font goresan", strokeFont_);
     ff->addRow("Font Windows", sysFont_);
+    auto* fb = new QHBoxLayout;
+    auto* addFont = new QPushButton("Tambah font dari file...");
+    addFont->setToolTip("TTF / OTF (kontur), atau font satu goresan .jhf / font .svg");
+    auto* delFont = new QPushButton("Hapus font impor...");
+    connect(addFont, &QPushButton::clicked, this, &MainWindow::importFonts);
+    connect(delFont, &QPushButton::clicked, this, &MainWindow::removeFont);
+    fb->addWidget(addFont);
+    fb->addWidget(delFont);
+    ff->addRow(fb);
     ff->addRow(st);
     ff->addRow("Lintasan (tebal)", passes_);
     ff->addRow("Geser lintasan (mm)", penW_);
@@ -430,6 +456,15 @@ QWidget* MainWindow::buildTextTab() {
     af->addRow("Jarak antar baris (x tinggi)", textLine_);
     af->addRow("Rata", textAlign_);
     af->addRow("Putar (derajat, + = lawan jarum jam)", textRot_);
+    textMirror_ = new QPushButton("Cermin teks: MATI");     // sakelar, mis. untuk sablon / transfer yang dibalik
+    textMirror_->setCheckable(true);
+    textMirror_->setStyleSheet("QPushButton{background:#757575;color:white;font-weight:bold;border:none;border-radius:4px;padding:6px}"
+                               "QPushButton:checked{background:#2e7d32}");
+    connect(textMirror_, &QPushButton::toggled, this, [this, changed](bool on) {
+        textMirror_->setText(on ? "Cermin teks: NYALA" : "Cermin teks: MATI");
+        changed();
+    });
+    af->addRow(textMirror_);
     v->addWidget(ag);
 
     auto* hg = new QGroupBox("Isi huruf (font Windows)");
@@ -474,6 +509,76 @@ QWidget* MainWindow::buildTextTab() {
     return w;
 }
 
+// daftar font goresan: bawaan + impor, masing-masing dengan contoh bentuk huruf
+void MainWindow::fillStrokeFonts(const QString& select) {
+    const QSignalBlocker block(strokeFont_);
+    strokeFont_->clear();
+    const QColor ink = palette().color(QPalette::Text);
+    auto add = [&](const QString& id, const QString& label) {
+        TextOptions o;
+        o.strokeFont = id;
+        o.text = "AaBb12";
+        o.height = 10;
+        const Paths p = renderText(o);
+        const QRectF b = boundsOf(p);
+        QPixmap pm(120, 24);
+        pm.fill(Qt::transparent);
+        if (!p.isEmpty() && b.width() > 0 && b.height() > 0) {
+            QPainter g(&pm);
+            g.setRenderHint(QPainter::Antialiasing);
+            g.setPen(QPen(ink, 1));
+            const double s = std::min(116 / b.width(), 22 / b.height());
+            for (const Polyline& l : p)
+                for (int i = 1; i < l.size(); i++)
+                    g.drawLine((l[i - 1] - b.topLeft()) * s + QPointF(2, 1), (l[i] - b.topLeft()) * s + QPointF(2, 1));
+        }
+        strokeFont_->addItem(QIcon(pm), label, id);
+    };
+    for (const auto& i : strokeFonts()) add(i.id, i.label);
+    for (const QString& path : userStrokeFontFiles()) add(path, "Impor: " + QFileInfo(path).completeBaseName());
+    const int i = strokeFont_->findData(select);
+    strokeFont_->setCurrentIndex(i >= 0 ? i : 0);
+}
+
+void MainWindow::importFonts() {
+    const QStringList files = QFileDialog::getOpenFileNames(this, "Tambah font", QString(),
+                                                            "Font (*.ttf *.otf *.ttc *.jhf *.svg);;Semua (*)");
+    if (files.isEmpty()) return;
+    QStringList added, failed;
+    QString stroke, family;
+    for (const QString& f : files) {
+        const ImportResult r = importUserFont(f);
+        if (!r.error.isEmpty()) { failed << r.error; continue; }
+        if (r.family.isEmpty()) { stroke = r.stored; added << QFileInfo(r.stored).completeBaseName() + " (satu goresan)"; }
+        else { family = r.family; added << r.family; }
+    }
+    fillStrokeFonts(stroke.isEmpty() ? strokeFont_->currentData().toString() : stroke);
+    if (!family.isEmpty()) { sysFont_->setCurrentFont(QFont(family)); textKind_->setCurrentIndex(1); }
+    else if (!stroke.isEmpty()) textKind_->setCurrentIndex(0);
+    if (!added.isEmpty()) applyText();
+    QString msg;
+    if (!added.isEmpty()) msg = "Font ditambahkan dan dipilih:\n- " + added.join("\n- ");
+    if (!failed.isEmpty()) msg += (msg.isEmpty() ? "" : "\n\n") + QString("Gagal:\n- ") + failed.join("\n- ");
+    QMessageBox::information(this, "Tambah font", msg);
+}
+
+void MainWindow::removeFont() {
+    const QStringList files = userFontFiles();
+    if (files.isEmpty()) { QMessageBox::information(this, "Hapus font", "Belum ada font impor."); return; }
+    QStringList names;
+    for (const QString& f : files) {
+        const QString fam = userFontFamily(f);
+        names << QFileInfo(f).fileName() + (fam.isEmpty() ? QString() : "  (" + fam + ")");
+    }
+    bool ok = false;
+    const QString pick = QInputDialog::getItem(this, "Hapus font impor", "Font:", names, 0, false, &ok);
+    if (!ok) return;
+    const QString keep = strokeFont_->currentData().toString();
+    if (!removeUserFont(files[names.indexOf(pick)])) QMessageBox::warning(this, "Hapus font", "File tidak bisa dihapus.");
+    fillStrokeFonts(keep);
+    applyText();
+}
+
 void MainWindow::applyText() {
     TextOptions o;
     o.text = expandTextVars(textEdit_->toPlainText(), counter_->value(), QDateTime::currentDateTime());
@@ -489,6 +594,7 @@ void MainWindow::applyText() {
     o.lineSpacing = textLine_->value();
     o.align = textAlign_->currentIndex();
     o.rotation = textRot_->value();
+    o.mirror = textMirror_->isChecked();
     o.hatch = hatch_->isChecked();
     o.hatchSpacing = hatchSp_->value();
     o.hatchAngle = hatchAng_->value();
